@@ -159,6 +159,11 @@
     40%, 80% { transform: translateX(5px); }
   }
 
+  /* ---------- backup row ---------- */
+  .io-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .io-row .io-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .io-row .io-hint { flex: 1 1 100%; margin: 0; font-size: 12.5px; color: var(--text-3); }
+
   /* ---------- chart ---------- */
   .chart-sec { display: flex; flex-direction: column; align-items: center; padding-top: 50px; padding-bottom: 50px; }
   .chart-wrap { position: relative; width: 220px; height: 220px; }
@@ -190,6 +195,7 @@
     font-size: 13px; font-weight: 500; text-align: center;
   }
   .status[hidden] { display: none; }
+  .status.over { background: rgba(229, 72, 77, .13); color: var(--danger); }
 
   /* ---------- categories ---------- */
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -209,20 +215,24 @@
   }
   .cat-name:hover { border-color: var(--border); }
   .cat-name:focus { border-color: var(--blue); background: var(--field-active); }
-  .pct {
-    display: flex; align-items: center; flex: none;
-    width: 72px; height: 32px; padding: 0 9px 0 4px;
+  .cat-fields { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-left: 16px; }
+  .pct, .amt {
+    display: flex; align-items: center; height: 32px;
     background: var(--field-active); border: 1px solid var(--border); border-radius: 6px;
     cursor: text; transition: border-color .15s, background-color .15s;
   }
-  .pct:focus-within { border-color: var(--blue); }
-  .pct input {
+  .pct { flex: none; width: 96px; padding: 0 9px 0 6px; }
+  .amt { flex: 1; min-width: 0; padding: 0 9px 0 10px; }
+  .pct:focus-within, .amt:focus-within { border-color: var(--blue); }
+  .pct input, .amt input {
     width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent;
-    text-align: center; font-size: 14px; font-variant-numeric: tabular-nums;
+    font-size: 14px; font-variant-numeric: tabular-nums;
   }
-  .pct span { font-size: 12px; color: var(--text-2); }
-  .cat.locked .pct { background: var(--field); cursor: not-allowed; }
-  .cat.locked .pct input { color: var(--text-3); cursor: not-allowed; -webkit-text-fill-color: var(--text-3); opacity: 1; }
+  .pct input { text-align: center; }
+  .amt input { text-align: right; font-weight: 500; }
+  .pct span, .amt span { flex: none; font-size: 12px; color: var(--text-2); padding-left: 6px; }
+  .cat.locked .pct, .cat.locked .amt { background: var(--field); cursor: not-allowed; }
+  .cat.locked .pct input, .cat.locked .amt input { color: var(--text-3); cursor: not-allowed; -webkit-text-fill-color: var(--text-3); opacity: 1; }
   .round {
     display: grid; place-items: center; flex: none;
     width: 32px; height: 32px; padding: 0;
@@ -239,7 +249,6 @@
   .round.del { color: #4a4f55; }
   [data-theme="dark"] .round.del { color: var(--text-2); }
   .round.del:hover { color: var(--danger); border-color: var(--danger); }
-  .cat-amount { margin-top: 9px; padding-left: 20px; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .grid-empty {
     grid-column: 1 / -1; padding: 18px; text-align: center;
     border: 1px dashed var(--border); border-radius: 8px;
@@ -356,6 +365,14 @@
       <div class="grid" id="grid"></div>
     </section>
 
+    <section class="section io-row">
+      <span class="io-label">Backup:</span>
+      <button class="btn btn-neutral btn-sm" id="exportBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zm-14 9v2h14v-2H5z"/></svg>Export CSV</button>
+      <button class="btn btn-neutral btn-sm" id="importBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>Import CSV</button>
+      <input type="file" id="importFile" accept=".csv,text/csv,text/plain" hidden>
+      <p class="io-hint">Exports the current total and categories. Import replaces them — use it to move a breakdown to another browser or device.</p>
+    </section>
+
     <section class="section">
       <div class="hist-head">
         <h2><svg class="i" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>Calculation History</h2>
@@ -374,6 +391,10 @@
   /* ---------------- config ---------------- */
   const CURRENCY = 'USDC';
   const DEFAULT_TOTAL = 250000;
+  const PCT_DP = 4;                          // decimals kept on every percentage
+  const PCT_SCALE = 10 ** PCT_DP;
+  const PCT_EPS = 0.5 / PCT_SCALE;           // below this a percentage gap is just rounding noise
+  const CSV_VERSION = 1;
   const DEFAULT_CATEGORIES = [
     { name: 'Main', pct: 60 },
     { name: 'FWW',  pct: 15 },
@@ -398,11 +419,18 @@
 
   /* ---------------- helpers ---------------- */
   const $ = (id) => document.getElementById(id);
-  const r2 = (n) => Math.round(n * 100) / 100;
+  // Percentages carry PCT_DP decimals; money is always rounded to cents.
+  const rP = (n) => Math.round((isFinite(n) ? n : 0) * PCT_SCALE) / PCT_SCALE;
+  const rM = (n) => Math.round((isFinite(n) ? n : 0) * 100) / 100;
   const sum = (arr) => arr.reduce((a, b) => a + b, 0);
   const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fmtPct = (n) => String(r2(n));
-  const allocated = () => r2(sum(state.categories.map((c) => c.pct)));
+  const fmtPct = (n) => String(rP(n));
+  // Trim a typed decimal string to at most `dp` places, without reformatting what is still being typed.
+  const capDecimals = (s, dp) => {
+    const i = s.indexOf('.');
+    return i < 0 ? s : s.slice(0, i + 1 + dp);
+  };
+  const allocated = () => rP(sum(state.categories.map((c) => c.pct)));
   const amountOf = (c) => state.total * c.pct / 100;
   const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   let seq = 0;
@@ -432,7 +460,7 @@
     return list.filter((c) => c && typeof c === 'object').map((c, i) => ({
       id: newId(),
       name: String(c.name ?? '').slice(0, 40) || 'Untitled',
-      pct: Math.min(100, Math.max(0, r2(Number(c.pct) || 0))),
+      pct: Math.min(100, Math.max(0, rP(Number(c.pct) || 0))),
       locked: !!c.locked,
       color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : PALETTE[i % PALETTE.length],
     }));
@@ -464,6 +492,7 @@
   const newCatInput = $('newCat');
   const histList = $('histList');
   const clearHistBtn = $('clearHist');
+  const importFile = $('importFile');
   const themeBtn = $('themeBtn');
   const toastEl = $('toast');
   $('unit').textContent = CURRENCY;
@@ -482,14 +511,14 @@
   // (taken from `base` when given, so typing digit-by-digit never loses ratios).
   function distribute(cats, amount, base) {
     if (!cats.length) return;
-    amount = Math.max(0, r2(amount));
+    amount = Math.max(0, rP(amount));
     const weights = cats.map((c) => Math.max(0, base && c.id in base ? base[c.id] : c.pct));
     const wSum = sum(weights);
-    const vals = cats.map((c, i) => r2(wSum > 0 ? amount * weights[i] / wSum : amount / cats.length));
-    const drift = r2(amount - sum(vals));
+    const vals = cats.map((c, i) => rP(wSum > 0 ? amount * weights[i] / wSum : amount / cats.length));
+    const drift = rP(amount - sum(vals));
     if (drift !== 0) {
       const k = vals.indexOf(Math.max(...vals));
-      vals[k] = r2(vals[k] + drift);
+      vals[k] = rP(vals[k] + drift);
     }
     cats.forEach((c, i) => { c.pct = Math.max(0, vals[i]); });
   }
@@ -503,13 +532,26 @@
     const others = state.categories.filter((c) => c !== cat);
     const flex = others.filter((c) => !c.locked);
     const fixed = sum(others.filter((c) => c.locked).map((c) => c.pct));
-    const room = r2(Math.max(0, 100 - fixed));
+    const room = rP(Math.max(0, 100 - fixed));
     let clampedTo = null;
     if (v > room) { v = room; clampedTo = room; }
     if (flex.length) distribute(flex, room - v, editBase);
-    cat.pct = r2(v);
+    cat.pct = rP(v);
     return clampedTo;
   }
+
+  // Set one category by money amount. Converts to a percentage of the total and
+  // delegates to setPct, so locking, clamping and redistribution behave identically
+  // whichever of the two fields the user typed into.
+  function setAmount(cat, raw) {
+    if (!(state.total > 0)) return { noTotal: true, clampedTo: null };
+    const amt = Math.max(0, parseFloat(raw) || 0);
+    return { noTotal: false, clampedTo: setPct(cat, amt / state.total * 100) };
+  }
+
+  // Money value of a percentage, and the reverse — the single pair of conversions
+  // the two inputs share.
+  const amountFromPct = (pct) => state.total * pct / 100;
 
   /* ---------------- category cards ---------------- */
   const cardRefs = new Map();
@@ -530,20 +572,30 @@
       <div class="cat-head">
         <span class="dot" style="background:${c.color}"></span>
         <input class="cat-name" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Category name" title="Click to rename">
-        <label class="pct"><input class="pct-in" inputmode="decimal" autocomplete="off" aria-label="Percentage"><span>%</span></label>
         <button class="round lock" type="button"></button>
         <button class="round del" type="button" title="Delete category" aria-label="Delete category">${ICONS.trash}</button>
       </div>
-      <div class="cat-amount"></div>`;
+      <div class="cat-fields">
+        <label class="pct"><input class="pct-in" inputmode="decimal" autocomplete="off"><span>%</span></label>
+        <label class="amt"><input class="amt-in" inputmode="decimal" autocomplete="off"><span>${escapeHtml(CURRENCY)}</span></label>
+      </div>`;
 
     const nameIn = el.querySelector('.cat-name');
     const pctBox = el.querySelector('.pct');
     const pctIn = el.querySelector('.pct-in');
+    const amtBox = el.querySelector('.amt');
+    const amtIn = el.querySelector('.amt-in');
     const lockBtn = el.querySelector('.lock');
     const delBtn = el.querySelector('.del');
-    const amountEl = el.querySelector('.cat-amount');
     nameIn.value = c.name;
     paintLock(lockBtn, c);
+
+    // Field labels carry the category name, so screen readers can tell cards apart.
+    const paintFieldLabels = () => {
+      pctIn.setAttribute('aria-label', `${c.name} percentage`);
+      amtIn.setAttribute('aria-label', `${c.name} amount in ${CURRENCY}`);
+    };
+    paintFieldLabels();
 
     // rename
     nameIn.addEventListener('input', () => { c.name = nameIn.value; persist(); });
@@ -551,22 +603,23 @@
       c.name = nameIn.value.trim() || 'Untitled';
       nameIn.value = c.name;
       paintLock(lockBtn, c);
+      paintFieldLabels();
       persist();
     });
     nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameIn.blur(); });
 
-    // percentage
-    pctIn.addEventListener('focus', () => {
-      editBase = Object.fromEntries(state.categories.map((x) => [x.id, x.pct]));
-      pctIn.select();
-    });
+    const snapshotBase = () => { editBase = Object.fromEntries(state.categories.map((x) => [x.id, x.pct])); };
+    const clampMsg = (pct) => `Max ${fmtPct(pct)}% (${fmtMoney(amountFromPct(pct))} ${CURRENCY}) — unlock other categories to free up more`;
+
+    // percentage — drives the amount
+    pctIn.addEventListener('focus', () => { snapshotBase(); pctIn.select(); });
     pctIn.addEventListener('input', () => {
-      const clean = pctIn.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+      const clean = capDecimals(pctIn.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'), PCT_DP);
       if (clean !== pctIn.value) pctIn.value = clean;
       const clampedTo = setPct(c, clean);
       if (clampedTo !== null) {
         pctIn.value = fmtPct(clampedTo);
-        toast(`Max ${fmtPct(clampedTo)}% — unlock other categories to free up more`);
+        toast(clampMsg(clampedTo));
       }
       refresh();
       persist();
@@ -579,19 +632,48 @@
         const step = e.shiftKey ? 5 : 1;
         const clampedTo = setPct(c, c.pct + (e.key === 'ArrowUp' ? step : -step));
         pctIn.value = fmtPct(c.pct);
-        if (clampedTo !== null) toast(`Max ${fmtPct(clampedTo)}% — unlock other categories to free up more`);
-        editBase = Object.fromEntries(state.categories.map((x) => [x.id, x.pct]));
+        if (clampedTo !== null) toast(clampMsg(clampedTo));
+        snapshotBase();
         refresh();
         persist();
       }
     });
-    pctBox.addEventListener('click', () => {
+
+    // amount — drives the percentage
+    amtIn.addEventListener('focus', () => {
+      snapshotBase();
+      amtIn.value = String(rM(amountOf(c)));   // drop the thousands separators while editing
+      amtIn.select();
+    });
+    amtIn.addEventListener('input', () => {
+      const clean = capDecimals(amtIn.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'), 2);
+      if (clean !== amtIn.value) amtIn.value = clean;
+      const { noTotal, clampedTo } = setAmount(c, clean);
+      if (noTotal) {
+        amtIn.value = '';
+        toast('Set a total budget first, then amounts can be entered');
+        return;
+      }
+      if (clampedTo !== null) {
+        amtIn.value = String(rM(amountFromPct(clampedTo)));
+        toast(clampMsg(clampedTo));
+      }
+      refresh();
+      persist();
+    });
+    amtIn.addEventListener('blur', () => { editBase = null; amtIn.value = fmtMoney(amountOf(c)); refresh(); });
+    amtIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') amtIn.blur(); });
+
+    // a locked card explains itself rather than silently ignoring the click
+    const nudgeLock = () => {
       if (!c.locked) return;
       lockBtn.classList.remove('pulse');
       void lockBtn.offsetWidth;
       lockBtn.classList.add('pulse');
       toast(`“${c.name}” is locked — click the lock to edit`);
-    });
+    };
+    pctBox.addEventListener('click', nudgeLock);
+    amtBox.addEventListener('click', nudgeLock);
 
     // lock / delete
     lockBtn.addEventListener('click', () => {
@@ -603,7 +685,7 @@
     });
     delBtn.addEventListener('click', () => removeCategory(c));
 
-    cardRefs.set(c.id, { el, pctIn, amountEl });
+    cardRefs.set(c.id, { el, pctIn, amtIn });
     return el;
   }
 
@@ -628,7 +710,7 @@
     }
     const used = new Set(state.categories.map((c) => c.color));
     const color = PALETTE.find((p) => !used.has(p)) || PALETTE[state.categories.length % PALETTE.length];
-    const unallocated = r2(Math.max(0, 100 - allocated()));
+    const unallocated = rP(Math.max(0, 100 - allocated()));
     const cat = { id: newId(), name: name.slice(0, 40), pct: unallocated, locked: false, color };
     state.categories.push(cat);
     newCatInput.value = '';
@@ -659,7 +741,7 @@
     const segs = state.categories.filter((c) => c.pct > 0)
       .map((c) => ({ id: c.id, name: c.name, pct: c.pct, color: c.color }));
     const used = allocated();
-    if (used < 99.995) segs.push({ id: null, name: 'Unallocated', pct: r2(100 - used), color: 'var(--track)' });
+    if (used < 100 - PCT_EPS) segs.push({ id: null, name: 'Unallocated', pct: rP(100 - used), color: 'var(--track)' });
     const scale = Math.max(100, used);
     let a = -Math.PI / 2;
     svg.innerHTML = segs.map((s) => {
@@ -702,8 +784,10 @@
       if (!ref) continue;
       ref.el.classList.toggle('locked', c.locked);
       ref.pctIn.disabled = c.locked;
+      ref.amtIn.disabled = c.locked;
+      // Never overwrite the field being typed in — the other one always follows it.
       if (document.activeElement !== ref.pctIn) ref.pctIn.value = fmtPct(c.pct);
-      ref.amountEl.textContent = `${fmtMoney(amountOf(c))} ${CURRENCY}`;
+      if (document.activeElement !== ref.amtIn) ref.amtIn.value = fmtMoney(amountOf(c));
     }
     const label = `${fmtMoney(state.total)} ${CURRENCY}`;
     ccValue.textContent = label;
@@ -711,13 +795,17 @@
     drawChart();
 
     const used = allocated();
-    if (state.categories.length && Math.abs(used - 100) >= 0.005) {
-      const free = r2(100 - used);
+    if (state.categories.length && Math.abs(used - 100) >= PCT_EPS) {
+      const free = rP(100 - used);
+      // The chart normalises to `used`, so an over-allocated ring looks complete.
+      // Say so in red instead of letting the donut imply everything is fine.
       statusEl.textContent = free > 0
         ? `${fmtPct(free)}% unallocated (${fmtMoney(state.total * free / 100)} ${CURRENCY}) — unlock or add a category to assign it`
-        : `Over-allocated by ${fmtPct(-free)}%`;
+        : `Over-allocated by ${fmtPct(-free)}% (${fmtMoney(state.total * -free / 100)} ${CURRENCY} beyond the total)`;
+      statusEl.classList.toggle('over', free < 0);
       statusEl.hidden = false;
     } else {
+      statusEl.classList.remove('over');
       statusEl.hidden = true;
     }
   }
@@ -736,8 +824,8 @@
   function breakdownText() {
     const lines = [`Total Budget: ${fmtMoney(state.total)} ${CURRENCY}`];
     state.categories.forEach((c) => lines.push(`${c.name}: ${fmtPct(c.pct)}% = ${fmtMoney(amountOf(c))} ${CURRENCY}`));
-    const free = r2(100 - allocated());
-    if (Math.abs(free) >= 0.005) lines.push(`Unallocated: ${fmtPct(free)}% = ${fmtMoney(state.total * free / 100)} ${CURRENCY}`);
+    const free = rP(100 - allocated());
+    if (Math.abs(free) >= PCT_EPS) lines.push(`Unallocated: ${fmtPct(free)}% = ${fmtMoney(state.total * free / 100)} ${CURRENCY}`);
     return lines.join('\n');
   }
 
@@ -761,6 +849,155 @@
 
   $('copyBtn').addEventListener('click', async () => {
     toast((await copyText(breakdownText())) ? 'Breakdown copied to clipboard' : 'Copy failed — your browser blocked clipboard access');
+  });
+
+  /* ---------------- CSV backup ---------------- */
+  // Spreadsheets treat a leading = + - @ as a formula, so guard those on the way
+  // out and strip the guard on the way back in, keeping names round-trip safe.
+  const guard = (s) => (/^[=+\-@\t\r]/.test(s) ? "'" + s : s);
+  const unguard = (s) => s.replace(/^'(?=[=+\-@\t\r])/, '');
+  const csvCell = (v) => {
+    const s = guard(String(v ?? ''));
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  // RFC 4180 reader: handles quoted fields, escaped quotes and CRLF or LF rows.
+  function parseCSV(text) {
+    const src = String(text).replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (quoted) {
+        if (ch !== '"') { cell += ch; continue; }
+        if (src[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else if (ch === '"') {
+        quoted = true;
+      } else if (ch === ',') {
+        row.push(cell); cell = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && src[i + 1] === '\n') i++;
+        row.push(cell); cell = ''; rows.push(row); row = [];
+      } else {
+        cell += ch;
+      }
+    }
+    row.push(cell); rows.push(row);
+    return rows.filter((r) => r.some((x) => x.trim() !== ''));
+  }
+
+  function buildCSV() {
+    const rows = [
+      ['Budget Allocation Calculator'],
+      ['Version', CSV_VERSION],
+      ['Exported', new Date().toISOString()],
+      ['Currency', CURRENCY],
+      ['Total', rM(state.total)],
+      [],
+      ['Category', 'Percent', 'Amount', 'Locked', 'Color'],
+    ];
+    state.categories.forEach((c) => rows.push([c.name, fmtPct(c.pct), rM(amountOf(c)), c.locked ? 'yes' : 'no', c.color]));
+    const free = rP(100 - allocated());
+    if (Math.abs(free) >= PCT_EPS) rows.push(['(unallocated)', fmtPct(free), rM(amountFromPct(free)), '', '']);
+    return rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+  }
+
+  function exportCSV() {
+    if (!state.categories.length) { toast('Nothing to export — add a category first'); return; }
+    const d = new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // The BOM keeps non-ASCII category names intact when the file is opened in Excel.
+    const blob = new Blob(['\uFEFF' + buildCSV()], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `budget-allocation-${stamp}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Exported ${state.categories.length} categor${state.categories.length === 1 ? 'y' : 'ies'}`);
+  }
+
+  // Reads a file this app wrote, and tolerates one edited in a spreadsheet:
+  // only a "Category" header row and a name column are strictly required.
+  function readCSV(text) {
+    const rows = parseCSV(text);
+    const num = (v) => {
+      const s = String(v ?? '').replace(/[^\d.\-]/g, '');
+      return s === '' || s === '-' ? NaN : Number(s);
+    };
+
+    let total = NaN, headerAt = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const key = String(rows[i][0] ?? '').trim().toLowerCase();
+      if (key === 'total' && !isFinite(total)) total = num(rows[i][1]);
+      if (key === 'category') { headerAt = i; break; }
+    }
+    if (headerAt < 0) return { error: 'No “Category” header row — this does not look like an export from here.' };
+
+    const head = rows[headerAt].map((h) => String(h).trim().toLowerCase());
+    const iPct = head.indexOf('percent');
+    const iAmt = head.indexOf('amount');
+    const iLock = head.indexOf('locked');
+    const iColor = head.indexOf('color');
+    const totalForPct = isFinite(total) && total > 0 ? total : null;
+
+    const cats = [];
+    for (let i = headerAt + 1; i < rows.length; i++) {
+      const r = rows[i];
+      const name = unguard(String(r[0] ?? '').trim());
+      if (!name || name.toLowerCase() === '(unallocated)') continue;
+
+      let pct = iPct >= 0 ? num(r[iPct]) : NaN;
+      // A spreadsheet user may have edited amounts and left percent blank.
+      if (!isFinite(pct) && iAmt >= 0 && totalForPct) {
+        const amt = num(r[iAmt]);
+        if (isFinite(amt)) pct = amt / totalForPct * 100;
+      }
+      if (!isFinite(pct)) pct = 0;
+
+      const lockRaw = iLock >= 0 ? String(r[iLock] ?? '').trim().toLowerCase() : '';
+      cats.push({
+        name: name.slice(0, 40),
+        pct,
+        locked: ['yes', 'true', '1', 'y', 'locked'].includes(lockRaw),
+        color: iColor >= 0 ? String(r[iColor] ?? '').trim() : '',
+      });
+    }
+    if (!cats.length) return { error: 'No category rows found in that file.' };
+    return { total: isFinite(total) && total >= 0 ? total : null, cats };
+  }
+
+  function applyImport(text) {
+    let parsed;
+    try { parsed = readCSV(text); } catch { parsed = { error: 'That file could not be read as CSV.' }; }
+    if (parsed.error) { toast(parsed.error); return; }
+
+    const categories = sanitizeCategories(parsed.cats) || [];
+    const newTotal = parsed.total === null ? state.total : parsed.total;
+    const share = rP(sum(categories.map((c) => c.pct)));
+    const warn = share > 100 + PCT_EPS ? `\n\nNote: these rows add up to ${fmtPct(share)}%, over the 100% budget.` : '';
+    if (!confirm(`Replace the current breakdown with ${categories.length} categor${categories.length === 1 ? 'y' : 'ies'} and a total of ${fmtMoney(newTotal)} ${CURRENCY}?${warn}`)) return;
+
+    state = { total: newTotal, categories };
+    totalInput.value = String(state.total);
+    renderCards();
+    persist();
+    toast(`Imported ${categories.length} categor${categories.length === 1 ? 'y' : 'ies'}`);
+  }
+
+  $('exportBtn').addEventListener('click', exportCSV);
+  $('importBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files && importFile.files[0];
+    if (!file) return;
+    try {
+      applyImport(await file.text());
+    } catch {
+      toast('That file could not be read.');
+    }
+    importFile.value = '';   // allow re-picking the same file
   });
 
   $('saveBtn').addEventListener('click', () => {
