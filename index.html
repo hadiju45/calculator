@@ -370,7 +370,7 @@
       <button class="btn btn-neutral btn-sm" id="exportBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zm-14 9v2h14v-2H5z"/></svg>Export CSV</button>
       <button class="btn btn-neutral btn-sm" id="importBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>Import CSV</button>
       <input type="file" id="importFile" accept=".csv,text/csv,text/plain" hidden>
-      <p class="io-hint">Exports the current total and categories. Import replaces them — use it to move a breakdown to another browser or device.</p>
+      <p class="io-hint">Exports the current total, categories and saved history. Import replaces the breakdown and adds the saved entries to this browser&rsquo;s history — use it to move your work to another browser or device.</p>
     </section>
 
     <section class="section">
@@ -391,10 +391,15 @@
   /* ---------------- config ---------------- */
   const CURRENCY = 'USDC';
   const DEFAULT_TOTAL = 250000;
-  const PCT_DP = 4;                          // decimals kept on every percentage
+  const PCT_DP = 4;                          // decimals shown on every percentage
   const PCT_SCALE = 10 ** PCT_DP;
   const PCT_EPS = 0.5 / PCT_SCALE;           // below this a percentage gap is just rounding noise
-  const CSV_VERSION = 1;
+  // Percentages are *stored* far finer than they are shown, so an amount typed in
+  // lands back on the exact cent: hitting 0.01 of a total T needs 1/T percent of
+  // resolution, which 10 places cover for totals into the billions.
+  const PCT_STORE_DP = 10;
+  const PCT_STORE_SCALE = 10 ** PCT_STORE_DP;
+  const CSV_VERSION = 2;
   const DEFAULT_CATEGORIES = [
     { name: 'Main', pct: 60 },
     { name: 'FWW',  pct: 15 },
@@ -419,12 +424,20 @@
 
   /* ---------------- helpers ---------------- */
   const $ = (id) => document.getElementById(id);
-  // Percentages carry PCT_DP decimals; money is always rounded to cents.
-  const rP = (n) => Math.round((isFinite(n) ? n : 0) * PCT_SCALE) / PCT_SCALE;
+  // rP rounds a percentage to the stored grid, rDisp to the shown one; money is
+  // always rounded to cents.
+  const rP = (n) => Math.round((isFinite(n) ? n : 0) * PCT_STORE_SCALE) / PCT_STORE_SCALE;
+  const rDisp = (n) => Math.round((isFinite(n) ? n : 0) * PCT_SCALE) / PCT_SCALE;
   const rM = (n) => Math.round((isFinite(n) ? n : 0) * 100) / 100;
   const sum = (arr) => arr.reduce((a, b) => a + b, 0);
   const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fmtPct = (n) => String(rP(n));
+  const fmtPct = (n) => String(rDisp(n));
+  // Full stored precision, for the backup file only — toFixed avoids the exponent
+  // notation String() would use on very small shares.
+  const fmtPctExact = (n) => {
+    const s = rP(n).toFixed(PCT_STORE_DP);
+    return s.indexOf('.') < 0 ? s : s.replace(/0+$/, '').replace(/\.$/, '');
+  };
   // Trim a typed decimal string to at most `dp` places, without reformatting what is still being typed.
   const capDecimals = (s, dp) => {
     const i = s.indexOf('.');
@@ -785,8 +798,13 @@
       ref.el.classList.toggle('locked', c.locked);
       ref.pctIn.disabled = c.locked;
       ref.amtIn.disabled = c.locked;
+      // An amount typed to the cent can need a finer share than PCT_DP shows; say so
+      // on hover rather than letting the two fields look inconsistent. The tooltip is
+      // not the field's value, so it stays in step even while that field has focus.
+      const shown = fmtPct(c.pct), exact = fmtPctExact(c.pct);
+      ref.pctIn.title = exact === shown ? '' : `Exactly ${exact}%`;
       // Never overwrite the field being typed in — the other one always follows it.
-      if (document.activeElement !== ref.pctIn) ref.pctIn.value = fmtPct(c.pct);
+      if (document.activeElement !== ref.pctIn) ref.pctIn.value = shown;
       if (document.activeElement !== ref.amtIn) ref.amtIn.value = fmtMoney(amountOf(c));
     }
     const label = `${fmtMoney(state.total)} ${CURRENCY}`;
@@ -896,11 +914,30 @@
       [],
       ['Category', 'Percent', 'Amount', 'Locked', 'Color'],
     ];
-    state.categories.forEach((c) => rows.push([c.name, fmtPct(c.pct), rM(amountOf(c)), c.locked ? 'yes' : 'no', c.color]));
+    // Percent is written at stored precision so a round trip puts every amount back
+    // on the same cent, even though the app itself shows PCT_DP decimals.
+    state.categories.forEach((c) => rows.push([c.name, fmtPctExact(c.pct), rM(amountOf(c)), c.locked ? 'yes' : 'no', c.color]));
     const free = rP(100 - allocated());
-    if (Math.abs(free) >= PCT_EPS) rows.push(['(unallocated)', fmtPct(free), rM(amountFromPct(free)), '', '']);
+    if (Math.abs(free) >= PCT_EPS) rows.push(['(unallocated)', fmtPctExact(free), rM(amountFromPct(free)), '', '']);
+
+    // Saved entries follow as one row per category, grouped by their timestamp.
+    const saved = history.filter((h) => h.categories.length);
+    if (saved.length) {
+      rows.push([]);
+      rows.push(['Saved', 'Total', 'Category', 'Percent', 'Amount', 'Locked', 'Color']);
+      saved.forEach((h) => {
+        const when = new Date(Number(h.ts) || Date.now()).toISOString();
+        const hTotal = Number(h.total) || 0;
+        h.categories.forEach((c) => {
+          const pct = Number(c.pct) || 0;
+          rows.push([when, rM(hTotal), c.name, fmtPctExact(pct), rM(hTotal * pct / 100), c.locked ? 'yes' : 'no', c.color]);
+        });
+      });
+    }
     return rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
   }
+
+  const countOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   function exportCSV() {
     if (!state.categories.length) { toast('Nothing to export — add a category first'); return; }
@@ -916,7 +953,9 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`Exported ${state.categories.length} categor${state.categories.length === 1 ? 'y' : 'ies'}`);
+    const saved = history.filter((h) => h.categories.length).length;
+    toast(`Exported ${countOf(state.categories.length, 'category', 'categories')}`
+      + (saved ? ` and ${countOf(saved, 'saved entry', 'saved entries')}` : ''));
   }
 
   // Reads a file this app wrote, and tolerates one edited in a spreadsheet:
@@ -928,13 +967,24 @@
       return s === '' || s === '-' ? NaN : Number(s);
     };
 
+    const keyOf = (i) => String(rows[i][0] ?? '').trim().toLowerCase();
+    const isLocked = (v) => ['yes', 'true', '1', 'y', 'locked'].includes(String(v ?? '').trim().toLowerCase());
+
     let total = NaN, headerAt = -1;
     for (let i = 0; i < rows.length; i++) {
-      const key = String(rows[i][0] ?? '').trim().toLowerCase();
-      if (key === 'total' && !isFinite(total)) total = num(rows[i][1]);
-      if (key === 'category') { headerAt = i; break; }
+      if (keyOf(i) === 'total' && !isFinite(total)) total = num(rows[i][1]);
+      if (keyOf(i) === 'category') { headerAt = i; break; }
     }
     if (headerAt < 0) return { error: 'No “Category” header row — this does not look like an export from here.' };
+
+    // The saved-history table, when there is one, follows the category table. Its
+    // header is the only later row starting with "Saved" that also names a Category
+    // column, so a category actually called “Saved” is never mistaken for it.
+    let histAt = -1;
+    for (let i = headerAt + 1; i < rows.length; i++) {
+      if (keyOf(i) === 'saved' && rows[i].some((x) => String(x).trim().toLowerCase() === 'category')) { histAt = i; break; }
+    }
+    const catEnd = histAt < 0 ? rows.length : histAt;
 
     const head = rows[headerAt].map((h) => String(h).trim().toLowerCase());
     const iPct = head.indexOf('percent');
@@ -944,7 +994,7 @@
     const totalForPct = isFinite(total) && total > 0 ? total : null;
 
     const cats = [];
-    for (let i = headerAt + 1; i < rows.length; i++) {
+    for (let i = headerAt + 1; i < catEnd; i++) {
       const r = rows[i];
       const name = unguard(String(r[0] ?? '').trim());
       if (!name || name.toLowerCase() === '(unallocated)') continue;
@@ -957,16 +1007,56 @@
       }
       if (!isFinite(pct)) pct = 0;
 
-      const lockRaw = iLock >= 0 ? String(r[iLock] ?? '').trim().toLowerCase() : '';
       cats.push({
         name: name.slice(0, 40),
         pct,
-        locked: ['yes', 'true', '1', 'y', 'locked'].includes(lockRaw),
+        locked: iLock >= 0 && isLocked(r[iLock]),
         color: iColor >= 0 ? String(r[iColor] ?? '').trim() : '',
       });
     }
     if (!cats.length) return { error: 'No category rows found in that file.' };
-    return { total: isFinite(total) && total >= 0 ? total : null, cats };
+
+    // One row per saved category; rows sharing a timestamp are one saved entry.
+    const entries = [];
+    if (histAt >= 0) {
+      const hh = rows[histAt].map((h) => String(h).trim().toLowerCase());
+      const hTotal = hh.indexOf('total');
+      const hName = hh.indexOf('category');
+      const hPct = hh.indexOf('percent');
+      const hAmt = hh.indexOf('amount');
+      const hLock = hh.indexOf('locked');
+      const hColor = hh.indexOf('color');
+      const byStamp = new Map();
+      for (let i = histAt + 1; i < rows.length; i++) {
+        const r = rows[i];
+        const stamp = String(r[0] ?? '').trim();
+        const name = hName >= 0 ? unguard(String(r[hName] ?? '').trim()) : '';
+        if (!stamp || !name) continue;
+
+        let entry = byStamp.get(stamp);
+        if (!entry) {
+          const ts = Date.parse(stamp);
+          const t = hTotal >= 0 ? num(r[hTotal]) : NaN;
+          entry = { ts: isFinite(ts) ? ts : Date.now(), total: isFinite(t) && t >= 0 ? t : 0, categories: [] };
+          byStamp.set(stamp, entry);
+          entries.push(entry);
+        }
+
+        let pct = hPct >= 0 ? num(r[hPct]) : NaN;
+        if (!isFinite(pct) && hAmt >= 0 && entry.total > 0) {
+          const amt = num(r[hAmt]);
+          if (isFinite(amt)) pct = amt / entry.total * 100;
+        }
+        entry.categories.push({
+          name: name.slice(0, 40),
+          pct: isFinite(pct) ? pct : 0,
+          locked: hLock >= 0 && isLocked(r[hLock]),
+          color: hColor >= 0 ? String(r[hColor] ?? '').trim() : '',
+        });
+      }
+    }
+
+    return { total: isFinite(total) && total >= 0 ? total : null, cats, entries };
   }
 
   function applyImport(text) {
@@ -978,13 +1068,35 @@
     const newTotal = parsed.total === null ? state.total : parsed.total;
     const share = rP(sum(categories.map((c) => c.pct)));
     const warn = share > 100 + PCT_EPS ? `\n\nNote: these rows add up to ${fmtPct(share)}%, over the 100% budget.` : '';
-    if (!confirm(`Replace the current breakdown with ${categories.length} categor${categories.length === 1 ? 'y' : 'ies'} and a total of ${fmtMoney(newTotal)} ${CURRENCY}?${warn}`)) return;
+
+    // Saved entries are added to this browser's history rather than replacing it, so
+    // importing a backup can never wipe entries saved here. Matching timestamps are
+    // treated as the same entry, which makes re-importing the same file a no-op.
+    const seen = new Set(history.map((h) => Number(h.ts)));
+    const incoming = (parsed.entries || [])
+      .filter((e) => e.categories.length && !seen.has(e.ts))
+      .map((e) => ({
+        ts: e.ts,
+        total: e.total,
+        categories: (sanitizeCategories(e.categories) || []).map(({ name, pct, locked, color }) => ({ name, pct, locked, color })),
+      }))
+      .filter((e) => e.categories.length);
+
+    const histNote = incoming.length ? ` and add ${countOf(incoming.length, 'saved entry', 'saved entries')} to the history` : '';
+    if (!confirm(`Replace the current breakdown with ${countOf(categories.length, 'category', 'categories')} and a total of ${fmtMoney(newTotal)} ${CURRENCY}${histNote}?${warn}`)) return;
 
     state = { total: newTotal, categories };
     totalInput.value = String(state.total);
     renderCards();
     persist();
-    toast(`Imported ${categories.length} categor${categories.length === 1 ? 'y' : 'ies'}`);
+
+    if (incoming.length) {
+      history = [...incoming, ...history].sort((a, b) => b.ts - a.ts).slice(0, MAX_HISTORY);
+      store.set(KEYS.history, history);
+      renderHistory();
+    }
+    toast(`Imported ${countOf(categories.length, 'category', 'categories')}`
+      + (incoming.length ? ` and ${countOf(incoming.length, 'saved entry', 'saved entries')}` : ''));
   }
 
   $('exportBtn').addEventListener('click', exportCSV);
