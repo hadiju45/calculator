@@ -332,7 +332,7 @@
         <label class="label" for="total">Total Budget Allocation Amount</label>
         <div class="total-field">
           <input id="total" inputmode="decimal" autocomplete="off" spellcheck="false" value="250000">
-          <span class="unit" id="unit">USDC</span>
+          <span class="unit" id="unit">BDT</span>
         </div>
       </div>
       <div class="actions">
@@ -389,7 +389,7 @@
   'use strict';
 
   /* ---------------- config ---------------- */
-  const CURRENCY = 'USDC';
+  const CURRENCY = 'BDT';
   const DEFAULT_TOTAL = 250000;
   const PCT_DP = 4;                          // decimals shown on every percentage
   const PCT_SCALE = 10 ** PCT_DP;
@@ -970,9 +970,10 @@
     const keyOf = (i) => String(rows[i][0] ?? '').trim().toLowerCase();
     const isLocked = (v) => ['yes', 'true', '1', 'y', 'locked'].includes(String(v ?? '').trim().toLowerCase());
 
-    let total = NaN, headerAt = -1;
+    let total = NaN, headerAt = -1, currency = '';
     for (let i = 0; i < rows.length; i++) {
       if (keyOf(i) === 'total' && !isFinite(total)) total = num(rows[i][1]);
+      if (keyOf(i) === 'currency' && !currency) currency = String(rows[i][1] ?? '').trim().slice(0, 12);
       if (keyOf(i) === 'category') { headerAt = i; break; }
     }
     if (headerAt < 0) return { error: 'No “Category” header row — this does not look like an export from here.' };
@@ -1056,7 +1057,7 @@
       }
     }
 
-    return { total: isFinite(total) && total >= 0 ? total : null, cats, entries };
+    return { total: isFinite(total) && total >= 0 ? total : null, currency, cats, entries };
   }
 
   function applyImport(text) {
@@ -1083,7 +1084,12 @@
       .filter((e) => e.categories.length);
 
     const histNote = incoming.length ? ` and add ${countOf(incoming.length, 'saved entry', 'saved entries')} to the history` : '';
-    if (!confirm(`Replace the current breakdown with ${countOf(categories.length, 'category', 'categories')} and a total of ${fmtMoney(newTotal)} ${CURRENCY}${histNote}?${warn}`)) return;
+    // Amounts are plain numbers, so a file written in another currency would be
+    // relabelled without comment. Say so instead of letting it pass silently.
+    const curNote = parsed.currency && parsed.currency.toUpperCase() !== CURRENCY.toUpperCase()
+      ? `\n\nNote: that file was exported in ${parsed.currency}. The figures are imported unchanged and will be shown as ${CURRENCY}.`
+      : '';
+    if (!confirm(`Replace the current breakdown with ${countOf(categories.length, 'category', 'categories')} and a total of ${fmtMoney(newTotal)} ${CURRENCY}${histNote}?${warn}${curNote}`)) return;
 
     state = { total: newTotal, categories };
     totalInput.value = String(state.total);
