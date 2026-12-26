@@ -342,6 +342,17 @@
     transition: opacity .2s, transform .2s;
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.has-action { padding-right: 6px; }
+  .toast-btn {
+    margin-left: 12px; padding: 4px 12px; border: 0; border-radius: 999px;
+    background: rgba(255, 255, 255, .22); color: inherit;
+    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    pointer-events: auto;          /* the toast body stays click-through */
+    transition: background-color .15s;
+  }
+  .toast-btn:hover { background: rgba(255, 255, 255, .34); }
+  [data-theme="dark"] .toast-btn { background: rgba(0, 0, 0, .13); }
+  [data-theme="dark"] .toast-btn:hover { background: rgba(0, 0, 0, .22); }
 
   /* ---------- small screens ---------- */
   @media (max-width: 680px) {
@@ -639,12 +650,72 @@
   $('unit').textContent = CURRENCY;
 
   /* ---------------- toast ---------------- */
-  let toastTimer;
-  function toast(msg) {
-    toastEl.textContent = msg;
+  let toastTimer, toastClearTimer;
+  // One step of undo, tied to the profile it was taken in. Switching profiles or
+  // letting the toast fade retires it, so an old snapshot can never be written
+  // into whatever profile happens to be open later.
+  let pendingUndo = null;
+
+  function toast(msg, action) {
+    toastEl.textContent = '';
+    toastEl.append(msg);               // append, not innerHTML: msg stays plain text
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-btn';
+      btn.textContent = action.label;
+      btn.addEventListener('click', action.run);
+      toastEl.append(btn);
+    }
+    toastEl.classList.toggle('has-action', !!action);
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+    clearTimeout(toastClearTimer);     // do not let a queued wipe empty this one
+    // An offer you have to read and act on needs longer than a bare notice.
+    toastTimer = setTimeout(hideToast, action ? 7000 : 2000);
+  }
+
+  function hideToast() {
+    toastEl.classList.remove('show');
+    pendingUndo = null;
+    // Empty it once the fade is over. A faded-out toast still lies across the
+    // bottom of the page, so a button left inside would go on swallowing clicks
+    // meant for what is underneath, and on taking a Tab stop of its own.
+    clearTimeout(toastClearTimer);
+    toastClearTimer = setTimeout(() => {
+      if (toastEl.classList.contains('show')) return;
+      toastEl.textContent = '';
+      toastEl.classList.remove('has-action');
+    }, 300);
+  }
+
+  // Captures the active profile's figures and hands back the way to put them
+  // back. The categories are copied, so later edits cannot reach into the
+  // snapshot; their ids are kept, so the rebuilt cards line up with it.
+  function snapshotProfile() {
+    const total = state.total;
+    const cats = state.categories.map((c) => ({ ...c }));
+    return () => {
+      state.total = total;
+      state.categories = cats;
+      totalInput.value = String(total);
+      editBase = null;
+      renderCards();
+      persist();
+    };
+  }
+
+  function offerUndo(message, restore) {
+    pendingUndo = { profileId: state.id, restore };
+    toast(message, { label: 'Undo', run: runUndo });
+  }
+
+  function runUndo() {
+    const u = pendingUndo;
+    pendingUndo = null;
+    if (!u || u.profileId !== state.id) return;
+    u.restore();
+    toast('Undone');                   // also rebuilds the toast without the button
   }
 
   // A full or blocked localStorage used to fail silently, so work could stop being
@@ -673,6 +744,9 @@
     state = p;
     profiles.activeId = p.id;
     editBase = null;
+    // Take the offer off screen with it, rather than leaving a button that
+    // silently does nothing — switching by dropdown shows no toast of its own.
+    if (pendingUndo) hideToast();
     totalInput.value = String(state.total);
     renderProfiles();
     renderCards();
@@ -1018,13 +1092,16 @@
     cardRefs.get(cat.id)?.pctIn.focus();
   }
 
+  // Removing a category also hands its share to the unlocked ones, so a stray tap
+  // moves several figures at once. The snapshot is taken before any of that.
   function removeCategory(cat) {
+    const undo = snapshotProfile();
     state.categories = state.categories.filter((c) => c !== cat);
     const flex = state.categories.filter((c) => !c.locked);
     if (flex.length && cat.pct > 0) distribute(flex, sum(flex.map((c) => c.pct)) + cat.pct);
     renderCards();
     persist();
-    toast(`Removed “${cat.name}”`);
+    offerUndo(`Removed “${cat.name}”`, undo);
   }
 
   /* ---------------- chart ---------------- */
@@ -1550,13 +1627,14 @@
   });
 
   $('resetBtn').addEventListener('click', () => {
+    const undo = snapshotProfile();
     // Mutated in place: `state` points into profiles.list and must stay attached.
     state.total = DEFAULT_TOTAL;
     state.categories = defaultCategories();
     totalInput.value = String(state.total);
     renderCards();
     persist();
-    toast(`Reset “${state.name}” to the default allocation`);
+    offerUndo(`Reset “${state.name}” to the default allocation`, undo);
   });
 
   /* ---------------- history ---------------- */
@@ -1592,19 +1670,26 @@
           return `<span class="chip"><i style="background:${color}"></i><b>${escapeHtml(c.name)}</b>${fmtPct(pct)}% · ${fmtMoney(total * pct / 100)}</span>`;
         }).join('')}</div>`;
       item.querySelector('.btn-xs').addEventListener('click', () => {
+        const undo = snapshotProfile();
         state.total = total;
         state.categories = sanitizeCategories(h.categories) || [];
         totalInput.value = String(total);
         renderCards();
         persist();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        toast(`Loaded into “${state.name}”`);
+        offerUndo(`Loaded into “${state.name}”`, undo);
       });
       item.querySelector('.del').addEventListener('click', () => {
+        const at = history.indexOf(h);
         history = history.filter((x) => x !== h);
         saveHistory();
         renderHistory();
-        toast('History entry deleted');
+        // Put it back where it was, so the newest-first order survives the undo.
+        offerUndo('History entry deleted', () => {
+          history.splice(Math.min(at, history.length), 0, h);
+          saveHistory();
+          renderHistory();
+        });
       });
       list.appendChild(item);
     });
