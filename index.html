@@ -178,6 +178,14 @@
   .io-row .io-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
   .io-row .io-hint { flex: 1 1 100%; margin: 0; font-size: 12.5px; color: var(--text-3); }
 
+  /* ---------- shared-link banner ---------- */
+  .share-banner { background: var(--lock-bg); }
+  .share-banner[hidden] { display: none; }
+  .sb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .sb-title { font-size: 13.5px; color: var(--warn-fg); }
+  .sb-title b { font-size: 14px; color: var(--text); }
+  .sb-acts { display: flex; gap: 8px; }
+
   /* ---------- chart ---------- */
   .chart-sec { display: flex; flex-direction: column; align-items: center; padding-top: 50px; padding-bottom: 50px; }
   .chart-wrap { position: relative; width: 220px; height: 220px; }
@@ -204,12 +212,23 @@
   .tip b { font-weight: 600; }
   .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .status {
+    display: inline-flex; align-items: center; gap: 10px;
     margin-top: 22px; padding: 7px 14px; border-radius: 999px;
     background: var(--lock-bg); color: var(--warn-fg);
     font-size: 13px; font-weight: 500; text-align: center;
   }
   .status[hidden] { display: none; }
+  .status.has-fix { padding-right: 6px; }
   .status.over { background: rgba(229, 72, 77, .13); color: var(--danger); }
+  .status-btn {
+    flex: none; border: 0; border-radius: 999px; padding: 5px 12px; cursor: pointer;
+    font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    background: var(--warn-fg); color: var(--lock-bg);
+    transition: filter .15s;
+  }
+  .status-btn[hidden] { display: none; }
+  .status-btn:hover { filter: brightness(1.15); }
+  .status.over .status-btn { background: var(--danger); color: #fff; }
 
   /* ---------- categories ---------- */
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -260,6 +279,10 @@
   .round.lock.on { background: var(--lock-bg); border-color: var(--lock-border); color: var(--lock-fg); }
   .round.lock.pulse { animation: pulse .5s; }
   @keyframes pulse { 50% { transform: scale(1.18); } }
+  .round.move { width: 24px; height: 24px; background: transparent; border-color: transparent; }
+  .round.move svg.i { font-size: 13px; }
+  .round.move:hover:not(:disabled) { background: var(--card); border-color: var(--border); color: var(--text); }
+  .round.move:disabled { opacity: .25; cursor: default; }
   .round.del { color: #4a4f55; }
   [data-theme="dark"] .round.del { color: var(--text-2); }
   .round.del:hover { color: var(--danger); border-color: var(--danger); }
@@ -344,6 +367,17 @@
 </head>
 <body>
   <main class="app">
+    <section class="section share-banner" id="shareBanner" hidden>
+      <div class="sb-head">
+        <span class="sb-title">Shared with you: <b id="sbName"></b> · <span id="sbTotal"></span></span>
+        <span class="sb-acts">
+          <button class="btn btn-blue btn-sm" id="sbAdd" type="button">Add as a profile</button>
+          <button class="btn btn-neutral btn-sm" id="sbNo" type="button">Dismiss</button>
+        </span>
+      </div>
+      <div class="chips" id="sbChips"></div>
+    </section>
+
     <section class="section profile-row">
       <label class="io-label" for="profileSel">Profile:</label>
       <select id="profileSel" aria-label="Active profile"></select>
@@ -384,7 +418,7 @@
         </div>
         <div class="tip" id="tip"></div>
       </div>
-      <div class="status" id="status" hidden></div>
+      <div class="status" id="status" hidden><span id="statusText" aria-live="polite"></span><button class="status-btn" id="statusFix" type="button" hidden></button></div>
     </section>
 
     <section class="section">
@@ -396,7 +430,8 @@
       <button class="btn btn-neutral btn-sm" id="exportBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zm-14 9v2h14v-2H5z"/></svg>Export CSV</button>
       <button class="btn btn-neutral btn-sm" id="importBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>Import CSV</button>
       <input type="file" id="importFile" accept=".csv,text/csv,text/plain" hidden>
-      <p class="io-hint">Exports every profile, with its budget, categories and saved history. Import replaces all of them with what the file holds — use it to move your work to another browser or device.</p>
+      <button class="btn btn-neutral btn-sm" id="shareBtn" type="button"><svg class="i" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 1 0-3-3c0 .24.04.47.09.7L8.04 9.81A2.99 2.99 0 0 0 3 12a3 3 0 0 0 5.04 2.19l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z"/></svg>Copy share link</button>
+      <p class="io-hint">Exports every profile, with its budget, categories and saved history. Import replaces all of them with what the file holds — use it to move your work to another browser or device. A share link carries the active profile alone, for someone else to add to theirs.</p>
     </section>
 
     <section class="section">
@@ -447,6 +482,8 @@
     unlock: '<svg class="i" viewBox="0 0 24 24"><path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/></svg>',
     trash: '<svg class="i" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
     restore: '<svg class="i" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18z"/></svg>',
+    back: '<svg class="i" viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>',
+    fwd: '<svg class="i" viewBox="0 0 24 24"><path d="M8.6 7.4 10 6l6 6-6 6-1.4-1.4 4.6-4.6z"/></svg>',
   };
 
   /* ---------------- helpers ---------------- */
@@ -484,8 +521,10 @@
     get(key, fallback) {
       try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
     },
+    onFail: null,
     set(key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+      try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { if (store.onFail) store.onFail(); return false; }
     },
   };
 
@@ -587,6 +626,8 @@
   const chartWrap = $('chartWrap');
   const ccValue = $('ccValue');
   const statusEl = $('status');
+  const statusText = $('statusText');
+  const statusFix = $('statusFix');
   const newCatInput = $('newCat');
   const histList = $('histList');
   const clearHistBtn = $('clearHist');
@@ -605,6 +646,16 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
   }
+
+  // A full or blocked localStorage used to fail silently, so work could stop being
+  // saved with no sign of it. Say so once — the condition does not clear by itself,
+  // and persist() runs on every keystroke, so repeating it would drown everything else.
+  let storageWarned = false;
+  store.onFail = () => {
+    if (storageWarned) return;
+    storageWarned = true;
+    toast('Changes are not being saved — this browser’s storage is full or blocked');
+  };
 
   /* ---------------- profiles ---------------- */
   function renderProfiles() {
@@ -701,6 +752,25 @@
     cats.forEach((c, i) => { c.pct = Math.max(0, vals[i]); });
   }
 
+  // The share the locked categories hold between them — the part no edit can move.
+  const lockedShare = () => rP(sum(state.categories.filter((c) => c.locked).map((c) => c.pct)));
+
+  // Balancing works by handing the unlocked categories exactly the room the locked
+  // ones leave, so it fixes both a shortfall and an overshoot. It is impossible when
+  // nothing is unlocked, or when the locked shares alone already exceed the budget.
+  const canBalance = () => state.categories.some((c) => !c.locked) && lockedShare() <= 100 + PCT_EPS;
+
+  function balance() {
+    const free = rP(100 - allocated());
+    if (!canBalance() || Math.abs(free) < PCT_EPS) return;
+    distribute(state.categories.filter((c) => !c.locked), rP(100 - lockedShare()));
+    editBase = null;
+    refresh();
+    persist();
+    toast(free > 0 ? `Assigned ${fmtPct(free)}% across the unlocked categories`
+                   : `Took back ${fmtPct(-free)}% to reach 100%`);
+  }
+
   // Set one category's percentage; unlocked categories absorb the difference,
   // locked ones never move. Returns the maximum allowed value if the input was clamped.
   function setPct(cat, raw) {
@@ -731,6 +801,13 @@
   // the two inputs share.
   const amountFromPct = (pct) => state.total * pct / 100;
 
+  // Arrow-key steps on the amount field scale with the budget — 100 on a 250,000
+  // total, 1 on a 1,000 one — so a nudge is always a round number worth making.
+  const amountStep = () => {
+    const t = state.total > 0 ? state.total : DEFAULT_TOTAL;
+    return 10 ** Math.max(-2, Math.floor(Math.log10(t)) - 3);
+  };
+
   /* ---------------- category cards ---------------- */
   const cardRefs = new Map();
 
@@ -750,6 +827,8 @@
       <div class="cat-head">
         <span class="dot" style="background:${c.color}"></span>
         <input class="cat-name" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Category name" title="Click to rename">
+        <button class="round move back" type="button" title="Move earlier">${ICONS.back}</button>
+        <button class="round move fwd" type="button" title="Move later">${ICONS.fwd}</button>
         <button class="round lock" type="button"></button>
         <button class="round del" type="button" title="Delete category" aria-label="Delete category">${ICONS.trash}</button>
       </div>
@@ -765,6 +844,13 @@
     const amtIn = el.querySelector('.amt-in');
     const lockBtn = el.querySelector('.lock');
     const delBtn = el.querySelector('.del');
+    const backBtn = el.querySelector('.move.back');
+    const fwdBtn = el.querySelector('.move.fwd');
+    const at = state.categories.indexOf(c);
+    backBtn.disabled = at <= 0;
+    fwdBtn.disabled = at < 0 || at >= state.categories.length - 1;
+    backBtn.addEventListener('click', () => moveCategory(c, -1));
+    fwdBtn.addEventListener('click', () => moveCategory(c, 1));
     nameIn.value = c.name;
     paintLock(lockBtn, c);
 
@@ -772,6 +858,8 @@
     const paintFieldLabels = () => {
       pctIn.setAttribute('aria-label', `${c.name} percentage`);
       amtIn.setAttribute('aria-label', `${c.name} amount in ${CURRENCY}`);
+      backBtn.setAttribute('aria-label', `Move ${c.name} earlier`);
+      fwdBtn.setAttribute('aria-label', `Move ${c.name} later`);
     };
     paintFieldLabels();
 
@@ -840,7 +928,21 @@
       persist();
     });
     amtIn.addEventListener('blur', () => { editBase = null; amtIn.value = fmtMoney(amountOf(c)); refresh(); });
-    amtIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') amtIn.blur(); });
+    amtIn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') amtIn.blur();
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!(state.total > 0)) { toast('Set a total budget first, then amounts can be entered'); return; }
+        const step = amountStep() * (e.shiftKey ? 10 : 1);
+        const next = Math.max(0, rM(amountOf(c) + (e.key === 'ArrowUp' ? step : -step)));
+        const { clampedTo } = setAmount(c, next);
+        amtIn.value = String(rM(clampedTo === null ? next : amountFromPct(clampedTo)));
+        if (clampedTo !== null) toast(clampMsg(clampedTo));
+        snapshotBase();
+        refresh();
+        persist();
+      }
+    });
 
     // a locked card explains itself rather than silently ignoring the click
     const nudgeLock = () => {
@@ -865,6 +967,24 @@
 
     cardRefs.set(c.id, { el, pctIn, amtIn });
     return el;
+  }
+
+  // Order drives the card grid, the chart's segments and the backup file. Moving a
+  // category is a plain array move: no percentage changes, so nothing to rebalance.
+  // Focus follows the card, or a keyboard user loses their place on every step.
+  function moveCategory(cat, delta) {
+    const from = state.categories.indexOf(cat);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= state.categories.length) return;
+    state.categories.splice(to, 0, state.categories.splice(from, 1)[0]);
+    editBase = null;
+    renderCards();
+    persist();
+    const moved = cardRefs.get(cat.id);
+    if (moved) {
+      const btn = moved.el.querySelector(delta < 0 ? '.move.back' : '.move.fwd');
+      (btn && !btn.disabled ? btn : moved.el.querySelector('.move:not(:disabled)'))?.focus();
+    }
   }
 
   function renderCards() {
@@ -982,13 +1102,19 @@
       const free = rP(100 - used);
       // The chart normalises to `used`, so an over-allocated ring looks complete.
       // Say so in red instead of letting the donut imply everything is fine.
-      statusEl.textContent = free > 0
-        ? `${fmtPct(free)}% unallocated (${fmtMoney(state.total * free / 100)} ${CURRENCY}) — unlock or add a category to assign it`
-        : `Over-allocated by ${fmtPct(-free)}% (${fmtMoney(state.total * -free / 100)} ${CURRENCY} beyond the total)`;
+      const money = `${fmtMoney(state.total * Math.abs(free) / 100)} ${CURRENCY}`;
+      const fixable = canBalance();
+      statusText.textContent = free > 0
+        ? `${fmtPct(free)}% unallocated (${money})${fixable ? '' : ' — unlock or add a category to assign it'}`
+        : `Over-allocated by ${fmtPct(-free)}% (${money} beyond the total)${fixable ? '' : ' — unlock a category to take it back'}`;
+      statusFix.textContent = free > 0 ? `Assign the ${fmtPct(free)}%` : 'Scale back to 100%';
+      statusFix.hidden = !fixable;
+      statusEl.classList.toggle('has-fix', fixable);
       statusEl.classList.toggle('over', free < 0);
       statusEl.hidden = false;
     } else {
-      statusEl.classList.remove('over');
+      statusEl.classList.remove('over', 'has-fix');
+      statusFix.hidden = true;
       statusEl.hidden = true;
     }
   }
@@ -1010,6 +1136,78 @@
     const free = rP(100 - allocated());
     if (Math.abs(free) >= PCT_EPS) lines.push(`Unallocated: ${fmtPct(free)}% = ${fmtMoney(state.total * free / 100)} ${CURRENCY}`);
     return lines.join('\n');
+  }
+
+  /* ---------------- share links ---------------- */
+  // A shared profile rides in the URL fragment, which browsers never send to a
+  // server, so the link travels no further than whoever is given it. Base64url
+  // keeps it paste-safe in chat apps that would mangle raw JSON punctuation.
+  const b64url = (bytes) => {
+    let out = '';
+    for (const b of bytes) out += String.fromCharCode(b);
+    return btoa(out).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const unb64url = (code) => {
+    const t = code.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(t + '='.repeat((4 - t.length % 4) % 4));
+    return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  };
+
+  // Short keys, and percentages at stored precision so a shared split is as exact
+  // as the backup file. Ids are left out: the receiver mints their own.
+  function shareLink(p) {
+    const payload = {
+      v: 1, n: p.name, t: rM(p.total),
+      c: p.categories.map((c) => [c.name, rP(c.pct), c.locked ? 1 : 0, c.color]),
+    };
+    const code = b64url(new TextEncoder().encode(JSON.stringify(payload)));
+    return `${location.href.split('#')[0]}#s=${code}`;
+  }
+
+  // Anything in a link is a stranger's input, so it goes through the same
+  // sanitiser as stored and imported data before any of it is shown.
+  function readShare(code) {
+    try {
+      const data = JSON.parse(new TextDecoder().decode(unb64url(code)));
+      if (!data || !Array.isArray(data.c)) return null;
+      const cats = data.c
+        .filter((row) => Array.isArray(row))
+        .map((row) => ({ name: row[0], pct: row[1], locked: !!row[2], color: row[3] }));
+      const base = sanitizeState({ total: data.t, categories: cats });
+      if (!base) return null;
+      return { name: String(data.n ?? '').trim().slice(0, 40) || 'Shared budget', ...base };
+    } catch { return null; }
+  }
+
+  // A link is shown, never applied: opening one leaves the reader's own profiles
+  // exactly as they were until they choose to keep it.
+  let pendingShare = null;
+  const shareBanner = $('shareBanner');
+
+  function showShare(p) {
+    pendingShare = p;
+    $('sbName').textContent = p.name;
+    $('sbTotal').textContent = `${fmtMoney(p.total)} ${CURRENCY}`;
+    $('sbChips').innerHTML = p.categories
+      .map((c) => `<span class="chip"><i style="background:${c.color}"></i><b>${escapeHtml(c.name)}</b>${fmtPct(c.pct)}% · ${fmtMoney(p.total * c.pct / 100)}</span>`)
+      .join('');
+    shareBanner.hidden = false;
+  }
+
+  function clearShare() {
+    pendingShare = null;
+    shareBanner.hidden = true;
+    // Drop the code from the address bar, so a refresh does not offer it again.
+    // window.history, not the saved-entry list this scope calls `history`.
+    window.history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  function openShareFromHash() {
+    const code = location.hash.startsWith('#s=') ? location.hash.slice(3) : '';
+    if (!code) return;
+    const p = readShare(code);
+    if (p) showShare(p);
+    else { toast('That shared link could not be read'); clearShare(); }
   }
 
   async function copyText(text) {
@@ -1434,6 +1632,27 @@
   });
 
   /* ---------------- wire up ---------------- */
+  statusFix.addEventListener('click', balance);
+
+  $('shareBtn').addEventListener('click', async () => {
+    const link = shareLink(state);
+    // Long links are silently truncated by some chat apps and address bars; better
+    // to say so than to hand over one that arrives broken.
+    if (link.length > 8000) { toast('This profile is too big to share as a link — export it as CSV instead'); return; }
+    toast((await copyText(link))
+      ? `Link to “${state.name}” copied — it carries this profile only`
+      : 'Copy failed — your browser blocked clipboard access');
+  });
+
+  $('sbAdd').addEventListener('click', () => {
+    if (!pendingShare) return;
+    const added = createProfile(pendingShare.name, pendingShare.total, pendingShare.categories);
+    if (!added) return;                   // at the profile limit; createProfile said so
+    clearShare();
+    toast(`Added “${added.name}” from the shared link`);
+  });
+  $('sbNo').addEventListener('click', clearShare);
+  window.addEventListener('hashchange', openShareFromHash);
   $('addBtn').addEventListener('click', addCategory);
   newCatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addCategory(); });
 
@@ -1444,6 +1663,7 @@
   renderHistory();
   persist();                              // writes the migrated profile set once
   if (stampedHistory) saveHistory();      // and the profile ids just given to old entries
+  openShareFromHash();                    // offers a shared profile; changes nothing by itself
 })();
 </script>
 </body>
